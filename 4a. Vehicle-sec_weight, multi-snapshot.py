@@ -52,7 +52,6 @@ veh = veh[veh["travel_time"] > 0]
 road_length = veh["Traveled Dist. [m]"].mean()
 road_length_km = road_length / 1000
 
-# ✅ PRINT ROAD LENGTH INSTEAD OF SCALE FACTOR
 print(f"Road segment length: {round(road_length, 2)} m ({round(road_length_km, 4)} km)")
 
 veh["sms_kmh"] = (
@@ -108,7 +107,6 @@ def compute_sms(sub):
 
 # =========================
 # M3 (3 SNAPSHOT DENSITY)
-# VEHICLE-SECOND WEIGHTED
 # =========================
 def compute_m3_snapshot(t0, t1, window):
 
@@ -210,30 +208,34 @@ def compute_m4_15(t0, t1):
     return np.nan, 0
 
 # =========================
-# MAIN LOOP
+# MAIN LOOP (FINAL LOGIC WITH OVERLAP)
 # =========================
 summary = []
 
 for (t0, t1), label in zip(intervals, labels):
 
+    # M1 (fully inside)
     m1 = veh[
         (veh["Entry Time [s]"] >= t0) &
-        (veh["Exit Time [s]"] < t1)
+        (veh["Exit Time [s]"] <= t1)
     ]
     m1_avg, _ = compute_sms(m1)
 
+    # M1-1 (ENTRY-based, includes M1)
     m11 = veh[
         (veh["Entry Time [s]"] >= t0) &
         (veh["Entry Time [s]"] < t1)
     ]
     m11_avg, _ = compute_sms(m11)
 
+    # M1-2 (EXIT-based, includes M1)
     m12 = veh[
-        (veh["Exit Time [s]"] >= t0) &
-        (veh["Exit Time [s]"] < t1)
+        (veh["Exit Time [s]"] > t0) &
+        (veh["Exit Time [s]"] <= t1)
     ]
     m12_avg, _ = compute_sms(m12)
 
+    # M1-C (overlapping weighting)
     vals = [
         (m1_avg, len(m1)),
         (m11_avg, len(m11)),
@@ -250,6 +252,7 @@ for (t0, t1), label in zip(intervals, labels):
     else:
         m1c_avg = np.nan
 
+    # M1-3
     if len(m1) > 0:
         mid_tt = (
             m1["Exit Time [s]"].mean() -
@@ -263,6 +266,7 @@ for (t0, t1), label in zip(intervals, labels):
     else:
         m13_avg = np.nan
 
+    # M2
     traj_int = traj[
         (traj["Time [s]"] >= t0) &
         (traj["Time [s]"] < t1)
@@ -276,9 +280,9 @@ for (t0, t1), label in zip(intervals, labels):
         if total_time > 0 else np.nan
     )
 
+    # M3, M4
     m3_30, _ = compute_m3_snapshot(t0, t1, 30)
     m3_15, _ = compute_m3_snapshot(t0, t1, 15)
-
     m4_15, _ = compute_m4_15(t0, t1)
 
     summary.append({
@@ -327,7 +331,6 @@ with pd.ExcelWriter(
 
 print("DONE — Road length printed ✅")
 
-
 # =========================
 # COMMON SETTINGS
 # =========================
@@ -335,8 +338,8 @@ methods = summary_df.drop(columns=["Interval"]).columns
 intervals = summary_df["Interval"]
 
 n_methods = len(methods)
-x = np.arange(len(intervals))  # interval positions
-width = 0.8 / n_methods       # bar width
+x = np.arange(len(intervals))
+width = 0.8 / n_methods
 
 colors = plt.cm.tab10(np.linspace(0, 1, n_methods))
 
@@ -354,7 +357,6 @@ for i, method in enumerate(methods):
         label=method
     )
 
-# Value labels
 for i, method in enumerate(methods):
     for j, val in enumerate(summary_df[method]):
         plt.text(
@@ -369,14 +371,13 @@ for i, method in enumerate(methods):
 plt.xticks(x + width * (n_methods - 1) / 2, intervals, rotation=45)
 plt.ylabel("Space Mean Speed (km/h)")
 plt.title("SMS Comparison Across Methods (Per Interval)\n"
-          "Sathon-Convent Dec 04, 2026 1500-1530")
+          "Sathon-Convent Dec 04, 2025 1500-1530")
 
 plt.legend(title="Methods", bbox_to_anchor=(1.02, 1), loc="upper left")
 
 plt.tight_layout()
 plt.savefig("4a.sms_interval_barplot.png", dpi=300)
 plt.show()
-
 
 # =========================
 # BAR PLOT: % DEVIATION PER INTERVAL
@@ -392,7 +393,6 @@ for i, method in enumerate(methods):
         label=method
     )
 
-# Value labels
 for i, method in enumerate(methods):
     for j, val in enumerate(dev_df[method]):
         plt.text(
